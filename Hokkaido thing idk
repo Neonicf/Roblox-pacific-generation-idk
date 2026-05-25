@@ -1,0 +1,83 @@
+local terrain = workspace.Terrain
+
+-- CONFIGURATION
+local MAP_SIZE = 3584 
+local MAX_HEIGHT = 85 
+local SCALE = 400
+local WATER_LEVEL = 22
+-- CHANGE THIS NUMBER TO GENERATE DIFFERENT PERMANENT MAPS
+local SEED = 12345 
+
+print("Generating Permanent Tropical Island... Seed: " .. SEED)
+terrain:Clear()
+
+local STEP = 16 
+
+for x = -MAP_SIZE/2, MAP_SIZE/2, STEP do
+	for z = -MAP_SIZE/2, MAP_SIZE/2, STEP do
+		
+		local horizontalDist = math.abs(x) / (MAP_SIZE * 0.45)
+		local verticalDist = (z + MAP_SIZE * 0.1) / (MAP_SIZE * 0.4)
+		local baseShape = math.clamp(1.1 - (horizontalDist^2 + verticalDist^2), 0, 1)
+		
+		local mainNoise = math.noise(x/SCALE, z/SCALE, SEED)
+		local detailNoise = math.noise(x/60, z/60, SEED + 50) * 0.12
+		local density = (mainNoise + 0.5 + detailNoise) * baseShape
+		
+		local breakNoise = math.noise(x/1200, z/1200, SEED * 5)
+		if breakNoise > 0.45 or breakNoise < -0.55 then density = 0 end
+		
+		local height = 0
+		if density > 0.32 then
+			height = (density * MAX_HEIGHT) + 4
+			local material = Enum.Material.LeafyGrass
+			local grassPatchNoise = math.noise(x/40, z/40, SEED + 99)
+			
+			if height < WATER_LEVEL + 7 then
+				material = Enum.Material.Sand
+				if grassPatchNoise > 0.4 then material = Enum.Material.Grass end 
+			elseif height < WATER_LEVEL + 12 then
+				material = (grassPatchNoise > 0) and Enum.Material.LeafyGrass or Enum.Material.Sand
+			elseif detailNoise > 0.06 then
+				material = Enum.Material.Rock
+			else
+				material = Enum.Material.Grass
+			end
+			
+			local region = Region3.new(Vector3.new(x, 0, z), Vector3.new(x + STEP, height + 4, z + STEP)):ExpandToGrid(4)
+			local voxels = region.Size / 4
+			local mats, occs = {}, {}
+			
+			for vx = 1, voxels.X do
+				mats[vx] = {}
+				occs[vx] = {}
+				for vy = 1, voxels.Y do
+					mats[vx][vy] = {}
+					occs[vx][vy] = {}
+					for vz = 1, voxels.Z do
+						local currentY = vy * 4
+						local occ = 0
+						if currentY <= height then
+							local depth = height - currentY
+							occ = math.clamp(depth / 4, 0.1, 1)
+							if height < WATER_LEVEL + 10 then
+								occ = occ * math.clamp((height - WATER_LEVEL) / 10, 0.15, 1)
+							end
+						end
+						mats[vx][vy][vz] = material
+						occs[vx][vy][vz] = occ
+					end
+				end
+			end
+			
+			pcall(function() terrain:WriteVoxels(region, 4, mats, occs) end)
+		end
+		
+		if height <= WATER_LEVEL then
+			terrain:FillBlock(CFrame.new(x + STEP/2, WATER_LEVEL/2, z + STEP/2), Vector3.new(STEP, WATER_LEVEL, STEP), Enum.Material.Water)
+		end
+	end
+	if x % (STEP * 20) == 0 then task.wait() end
+end
+
+print("Done! SEED USED: " .. SEED .. ". PUBLISH YOUR GAME NOW TO SAVE IT!")
